@@ -8,7 +8,7 @@ data class LoginData(
     val tokenType: String,
     val expiresIn: Int,
     val id: Long,
-    val name: String
+    val name: String?
 
 //    val userId: Long,
 //    val token: String?,

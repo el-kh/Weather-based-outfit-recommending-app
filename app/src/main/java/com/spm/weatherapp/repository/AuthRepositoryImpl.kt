@@ -20,7 +20,6 @@ class AuthRepositoryImpl(
 ) : AuthRepository {
     override suspend fun login(loginRequest: LoginRequest): ResourceResponse<LoginData> =
         withContext(dispatcherIO) {
-//            networkService.login(loginRequest.toDto()).toResource {it.toDomain()}
             networkService.login(loginRequest.toDto()).mapDomain { it!!.toDomain() }
         }
 
