@@ -16,7 +16,6 @@ from .deps import (
 from .redis_store import store_refresh, take_refresh, deny_access, r
 from .hash import verify_password, hash_password
 
-
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 # Local dev = secure=False; in production set True
@@ -29,6 +28,7 @@ COOKIE_OPTS = {"httponly": True, "secure": False, "samesite": "lax", "path": "/"
 class RegisterIn(BaseModel):
     email: EmailStr
     password: str
+    name: str
 
 
 @router.post("/register")
@@ -37,30 +37,30 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)):
     if exists:
         raise HTTPException(400, "Email already registered")
 
-    user = User(email=body.email, password_hash=hash_password(body.password), is_active=False)
+    user = User(email=body.email, password_hash=hash_password(body.password), is_active=True,name=body.name)
     db.add(user)
     await db.commit()
     await db.refresh(user)
 
-    # Create activation token
-    activate_token, _, _ = make_token(str(user.id), timedelta(hours=ACTIVATE_TTL_HOURS), "activate")
 
     return {
-        "message": "Account created. Use /auth/activate?token=... to activate.",
-        "activate_token": activate_token
+        "value": {
+            "message": "Account created"
+        },
+        "isSuccess": True
     }
 
 
-@router.get("/activate")
-async def activate(token: str, db: AsyncSession = Depends(get_db)):
-    payload = verify_token(token, "activate")
-    user = await db.get(User, int(payload["sub"]))
-    if not user:
-        raise HTTPException(400, "User not found")
-    user.is_active = True
-    await db.commit()
-    return {"message": "Account activated successfully"}
-
+# @router.get("/activate")
+# async def activate(token: str, db: AsyncSession = Depends(get_db)):
+#     payload = verify_token(token, "activate")
+#     user = await db.get(User, int(payload["sub"]))
+#     if not user:
+#         raise HTTPException(400, "User not found")
+#     user.is_active = True
+#     await db.commit()
+#     return {"message": "Account activated successfully"}
+#
 
 # -------------------------------------------------------------------
 # 🔐 Login / Refresh / Logout
@@ -98,11 +98,16 @@ async def login(body: LoginIn, response: Response, db: AsyncSession = Depends(ge
     cookie_tokens(response, access_token, refresh_token)
 
     return {
-        "message": "Logged in successfully",
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer",
-        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        "value": {
+            "message": "Logged in successfully",
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+            "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            "name": user.name,
+            "id": user.id
+        },
+        "isSuccess": True
     }
 
 
@@ -137,7 +142,7 @@ async def refresh(request: Request, response: Response):
 
     # Set new cookies
     cookie_tokens(response, new_access, new_refresh)
-    return {"message": "Refreshed successfully"}
+    return {"value": {"message": "Refreshed successfully"},"isSuccess": True}
 
 
 @router.post("/logout")
@@ -157,7 +162,7 @@ async def logout(request: Request, response: Response):
     response.delete_cookie("access_token", path="/")
     response.delete_cookie("refresh_token", path="/")
 
-    return {"message": "Logged out successfully"}
+    return {"value": {"message": "Logged out successfully"},"isSuccess": True}
 
 
 # -------------------------------------------------------------------
@@ -178,16 +183,16 @@ class PasswordChangeIn(BaseModel):
 
 @router.post("/change-password")
 async def change_password(
-    payload: PasswordChangeIn,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+        payload: PasswordChangeIn,
+        user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db)
 ):
     if not verify_password(payload.old_password, user.password_hash):
         raise HTTPException(400, "Incorrect old password")
 
     user.password_hash = hash_password(payload.new_password)
     await db.commit()
-    return {"detail": "Password changed successfully"}
+    return {"value":{"detail": "Password changed successfully"},"isSuccess": True}
 
 
 # -------------------------------------------------------------------
@@ -195,6 +200,7 @@ async def change_password(
 # -------------------------------------------------------------------
 class ForgotPasswordIn(BaseModel):
     email: EmailStr
+
 
 @router.post("/forgot-password")
 async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(get_db)):
@@ -209,10 +215,12 @@ async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(
 
     # For now, return the link so frontend can use it
     return {
-        "detail": "Password reset link generated",
-        "reset_link": reset_link
+        "value": {
+            "detail": "Password reset link generated",
+            "reset_link": reset_link
+        },
+        "isSuccess": True
     }
-
 
 
 class ResetPasswordIn(BaseModel):
@@ -222,9 +230,9 @@ class ResetPasswordIn(BaseModel):
 
 @router.post("/reset-password")
 async def reset_password(
-    payload: ResetPasswordIn = None,
-    request: Request = None,
-    db: AsyncSession = Depends(get_db)
+        payload: ResetPasswordIn = None,
+        request: Request = None,
+        db: AsyncSession = Depends(get_db)
 ):
     # 1️⃣ Extract token (from JSON or query param)
     token = payload.token if payload and payload.token else request.query_params.get("token")
@@ -246,8 +254,11 @@ async def reset_password(
     new_password = payload.new_password if payload else None
     if not new_password:
         return {
-            "message": "Token verified. Please send POST with new_password to complete reset.",
-            "user_id": user.id,
+            "value": {
+                "message": "Token verified. Please send POST with new_password to complete reset.",
+                "user_id": user.id,
+            },
+            "isSuccess": True
         }
 
     # 4️⃣ Hash and update password
@@ -277,8 +288,11 @@ async def verify_reset_token(token: str, db: AsyncSession = Depends(get_db)):
 
     # You can later redirect this to your frontend (React, etc.)
     return {
-        "message": "✅ Token valid. You can now submit your new password via POST /auth/reset-password",
-        "user_email": user.email
+        "value": {
+            "message": "✅ Token valid. You can now submit your new password via POST /auth/reset-password",
+            "user_email": user.email
+        },
+        "isSuccess": True
     }
 
 
@@ -294,7 +308,12 @@ async def revoke_all(user: User = Depends(get_current_user)):
         if val == str(user.id):  # no .decode() needed (decode_responses=True)
             await r.delete(k)
             count += 1
-    return {"detail": f"Revoked {count} refresh tokens"}
+    return {
+        "value": {
+            "detail": f"Revoked {count} refresh tokens"
+        },
+        "isSuccess": True
+    }
 
 
 # -------------------------------------------------------------------
@@ -307,21 +326,33 @@ class ProfileUpdateIn(BaseModel):
 
 @router.get("/profile")
 async def get_profile(user: User = Depends(get_current_user)):
-    return {"id": user.id, "email": user.email, "name": getattr(user, "name", None)}
+    return {
+        "value":{
+            "id": user.id,
+            "email": user.email,
+            "name": getattr(user, "name", None)
+        },
+        "isSuccess": True
+    }
 
 
 @router.put("/profile")
 async def update_profile(
-    payload: ProfileUpdateIn,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+        payload: ProfileUpdateIn,
+        user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db)
 ):
     if payload.name:
         user.name = payload.name
     if payload.email:
         user.email = payload.email
     await db.commit()
-    return {"detail": "Profile updated successfully"}
+    return {
+        "value":{
+            "detail": "Profile updated successfully"
+        },
+        "isSuccess": True
+    }
 
 
 # -------------------------------------------------------------------
@@ -329,4 +360,11 @@ async def update_profile(
 # -------------------------------------------------------------------
 @router.get("/me")
 async def get_me(user: User = Depends(get_current_user)):
-    return {"id": user.id, "email": user.email, "name": getattr(user, "name", None)}
+    return {
+        "value":{
+            "id": user.id,
+            "email": user.email,
+            "name": getattr(user, "name", None)
+        },
+        "isSuccess": True
+    }
