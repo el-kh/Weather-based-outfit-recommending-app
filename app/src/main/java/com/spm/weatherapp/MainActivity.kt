@@ -25,14 +25,3 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-// Client ID
-
-//896590223179-bsog2htl30o9tvkgteft7mi5q90pk8uj.apps.googleusercontent.com
-
-
-// Web app
-// Client ID
-//896590223179-iuoll557ovkic3ner8ropdj2lhu56ser.apps.googleusercontent.com
-
-// Client Secret
-// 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
