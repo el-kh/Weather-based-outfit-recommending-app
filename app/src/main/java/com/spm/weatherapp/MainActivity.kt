@@ -15,10 +15,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-//        val viewModel = LoginViewModel(
-//            credentialManager = CredentialManager.create(this),
-//            socketManager = SocketManager()
-//        )
         setContent {
             val startDestination by viewModel.destinationState.collectAsStateWithLifecycle()
             AppNavigation(startDestination = startDestination)
